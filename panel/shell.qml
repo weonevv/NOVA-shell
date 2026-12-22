@@ -11,8 +11,8 @@ PanelWindow {
         right: true
     }
 
-    implicitHeight: 64
-    exclusiveZone: 64
+    implicitHeight: 42
+    exclusiveZone: 42
     color: "transparent"
 
     property string clockText: Qt.formatDateTime(new Date(), "hh:mm")
@@ -20,7 +20,7 @@ PanelWindow {
 
     Process {
         id: workspaceProcess
-        command: ["sh", "-c", "niri msg -j workspaces"]
+        command: ["niri", "msg", "--json", "workspaces"]
 
         stdout: StdioCollector {
             onStreamFinished: {
@@ -33,7 +33,7 @@ PanelWindow {
                         }
                     }
                 } catch (error) {
-                    // Keep the last known workspace if Niri is unavailable.
+                    // Keep the last valid workspace number.
                 }
             }
         }
@@ -51,8 +51,10 @@ PanelWindow {
         onTriggered: root.clockText = Qt.formatDateTime(new Date(), "hh:mm")
     }
 
+    // Poll Niri's workspace state. The previous command used a short option
+    // that is not accepted by every Niri version.
     Timer {
-        interval: 500
+        interval: 300
         running: true
         repeat: true
         triggeredOnStart: true
@@ -61,90 +63,149 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        anchors.margins: 4
+        anchors.margins: 3
         color: "#f7f7f7"
         border.color: "#111111"
-        border.width: 2
+        border.width: 1
 
-        // Left side: NOVA mark and the currently focused Niri workspace.
-        Row {
+        // Arch Linux mark.
+        Canvas {
+            id: archLogo
+            width: 25
+            height: 30
             anchors.left: parent.left
-            anchors.leftMargin: 12
+            anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 26
 
-            Text {
-                text: "A"
-                color: "#080808"
-                font.family: "Sans Serif"
-                font.pixelSize: 43
-                font.bold: true
-                anchors.verticalCenter: parent.verticalCenter
+            onPaint: {
+                const ctx = getContext("2d");
+                ctx.clearRect(0, 0, width, height);
+                ctx.fillStyle = "#080808";
+                ctx.beginPath();
+                ctx.moveTo(12.5, 1);
+                ctx.lineTo(2, 28);
+                ctx.lineTo(7, 25);
+                ctx.lineTo(10, 18);
+                ctx.lineTo(15, 18);
+                ctx.lineTo(18, 25);
+                ctx.lineTo(23, 28);
+                ctx.lineTo(12.5, 1);
+                ctx.closePath();
+                ctx.fill();
+
+                // Small cutout gives the familiar Arch-like inner notch.
+                ctx.globalCompositeOperation = "destination-out";
+                ctx.beginPath();
+                ctx.ellipse(12.5, 21, 2.2, 3.2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalCompositeOperation = "source-over";
             }
 
-            Rectangle {
-                width: 48
-                height: 48
-                color: "transparent"
-                border.color: "#111111"
-                border.width: 2
-                anchors.verticalCenter: parent.verticalCenter
+            Component.onCompleted: requestPaint()
+        }
 
-                Text {
-                    anchors.centerIn: parent
-                    text: String(root.activeWorkspace)
-                    color: "#080808"
-                    font.family: "monospace"
-                    font.pixelSize: 34
+        // Focused workspace number, rendered in the same dot-matrix style.
+        Rectangle {
+            id: workspaceFrame
+            width: 30
+            height: 30
+            anchors.left: archLogo.right
+            anchors.leftMargin: 13
+            anchors.verticalCenter: parent.verticalCenter
+            color: "transparent"
+            border.color: "#111111"
+            border.width: 1
+
+            Canvas {
+                id: workspaceCanvas
+                anchors.centerIn: parent
+                width: 18
+                height: 20
+
+                property var digits: ({
+                    "0": ["111","101","101","101","111"],
+                    "1": ["010","110","010","010","111"],
+                    "2": ["111","001","111","100","111"],
+                    "3": ["111","001","111","001","111"],
+                    "4": ["101","101","111","001","001"],
+                    "5": ["111","100","111","001","111"],
+                    "6": ["111","100","111","101","111"],
+                    "7": ["111","001","010","010","010"],
+                    "8": ["111","101","111","101","111"],
+                    "9": ["111","101","111","001","111"]
+                })
+
+                onPaint: {
+                    const ctx = getContext("2d");
+                    ctx.clearRect(0, 0, width, height);
+                    const pattern = digits[String(root.activeWorkspace)] || digits["1"];
+                    const dot = 3;
+                    ctx.fillStyle = "#111111";
+                    for (let y = 0; y < 5; ++y) {
+                        for (let x = 0; x < 3; ++x) {
+                            if (pattern[y][x] === "1") {
+                                ctx.beginPath();
+                                ctx.arc(x * 6 + 1.5, y * 4 + 2, 1.5, 0, Math.PI * 2);
+                                ctx.fill();
+                            }
+                        }
+                    }
                 }
+
+                Connections {
+                    target: root
+                    function onActiveWorkspaceChanged() {
+                        workspaceCanvas.requestPaint();
+                    }
+                }
+
+                Component.onCompleted: requestPaint()
             }
         }
 
-        // Center: hand-drawn 5x7 dot-matrix clock, no external font required.
+        // Centered 3x5 dot-matrix clock.
         Canvas {
             id: clockCanvas
-            width: 206
-            height: 38
+            width: 116
+            height: 24
             anchors.centerIn: parent
 
             property var glyphs: ({
-                "0": ["01110","10001","10011","10101","11001","10001","01110"],
-                "1": ["00100","01100","00100","00100","00100","00100","01110"],
-                "2": ["01110","10001","00001","00010","00100","01000","11111"],
-                "3": ["11110","00001","00001","01110","00001","00001","11110"],
-                "4": ["00010","00110","01010","10010","11111","00010","00010"],
-                "5": ["11111","10000","10000","11110","00001","00001","11110"],
-                "6": ["01110","10000","10000","11110","10001","10001","01110"],
-                "7": ["11111","00001","00010","00100","01000","01000","01000"],
-                "8": ["01110","10001","10001","01110","10001","10001","01110"],
-                "9": ["01110","10001","10001","01111","00001","00001","01110"],
-                ":": ["00000","00100","00100","00000","00100","00100","00000"]
+                "0": ["111","101","101","101","111"],
+                "1": ["010","110","010","010","111"],
+                "2": ["111","001","111","100","111"],
+                "3": ["111","001","111","001","111"],
+                "4": ["101","101","111","001","001"],
+                "5": ["111","100","111","001","111"],
+                "6": ["111","100","111","101","111"],
+                "7": ["111","001","010","010","010"],
+                "8": ["111","101","111","101","111"],
+                "9": ["111","101","111","001","111"],
+                ":": ["000","010","000","010","000"]
             })
 
             onPaint: {
                 const ctx = getContext("2d");
                 ctx.clearRect(0, 0, width, height);
-
-                const step = 5;
-                const radius = 1.65;
-                const charWidth = 6 * step;
-                const totalWidth = 5 * charWidth + step;
+                const dot = 2.2;
+                const pitch = 5;
+                const charWidth = 4 * pitch;
+                const totalWidth = root.clockText.length * charWidth - pitch;
                 const startX = (width - totalWidth) / 2;
                 const startY = 2;
-
                 ctx.fillStyle = "#111111";
-                for (let c = 0; c < root.clockText.length; ++c) {
-                    const glyph = glyphs[root.clockText[c]];
-                    if (!glyph)
-                        continue;
 
-                    for (let y = 0; y < 7; ++y) {
-                        for (let x = 0; x < 5; ++x) {
-                            if (glyph[y][x] === "1") {
+                for (let c = 0; c < root.clockText.length; ++c) {
+                    const pattern = glyphs[root.clockText[c]];
+                    if (!pattern)
+                        continue;
+                    for (let y = 0; y < 5; ++y) {
+                        for (let x = 0; x < 3; ++x) {
+                            if (pattern[y][x] === "1") {
                                 ctx.beginPath();
-                                ctx.arc(startX + c * charWidth + x * step + radius,
-                                        startY + y * step + radius,
-                                        radius, 0, Math.PI * 2);
+                                ctx.arc(startX + c * charWidth + x * pitch + dot / 2,
+                                        startY + y * 4 + dot / 2,
+                                        dot / 2, 0, Math.PI * 2);
                                 ctx.fill();
                             }
                         }
